@@ -9,6 +9,8 @@ import { achievement, aggregatePeriodEntry, formatAchievement, indicatorResult, 
 import { exportPrintBlockAsExcel } from '../../lib/spm-excel'
 import logoRsudAmi from '../../assets/logo-rsud-ami.png'
 import logoKutaiKartanegara from '../../assets/logo kutai kartanegara.png'
+import ttdDirektur from '../../assets/ttd-direktur.png'
+import ttdKasubbag from '../../assets/ttd-kasubbag.png'
 import './ReportsPage.css'
 
 type ReportPeriod = 'monthly' | 'quarterly' | 'yearly'
@@ -45,8 +47,8 @@ interface AllUnitsEntry { numerator: number | null; denominator: number | null; 
 interface AllUnitsData { indicators: SpmIndicator[]; entries: Map<string, AllUnitsEntry> }
 
 const allUnitsSignatories = {
-  left: { role: 'Direktur', name: 'Ns. Achmad Fauzan, S.Kep', nip: '19760625 199603 1 001' },
-  right: { role: 'Kasubbag Tata Usaha', name: 'Suriami, SKM.,M.Kes', nip: '19731230 200701 2 011' },
+  left: { role: 'Direktur', name: 'Ns. Achmad Fauzan, S.Kep', nip: '19760625 199603 1 001', image: ttdDirektur },
+  right: { role: 'Kasubbag Tata Usaha', name: 'Suriami, SKM.,M.Kes', nip: '19731230 200701 2 011', image: ttdKasubbag },
 }
 
 function toIndicatorEntry(indicator: SpmIndicator): IndicatorEntry {
@@ -447,7 +449,7 @@ function ReportsPage() {
         {printMode === 'all' ? (
           <>
             <h1 className="report-print-title">Laporan Capaian Standar Pelayanan Minimal</h1>
-            <dl className="report-print-meta">
+            <dl className="report-print-meta report-print-meta-line">
               <div><dt>Periode</dt><dd>{periodName} {year}</dd></div>
               <div><dt>Jumlah unit</dt><dd>{allUnitsView.length}</dd></div>
             </dl>
@@ -490,14 +492,14 @@ function ReportsPage() {
               <div className="report-print-signature">
                 <span>Mengetahui,</span>
                 <em>{allUnitsSignatories.left.role}</em>
-                <i />
+                <img className="report-print-signature-image is-stamp" src={allUnitsSignatories.left.image} alt="" />
                 <strong>{allUnitsSignatories.left.name}</strong>
                 {allUnitsSignatories.left.nip && <small>NIP. {allUnitsSignatories.left.nip}</small>}
               </div>
               <div className="report-print-signature">
                 <span>{allUnitsSignatories.right.role}</span>
                 <em>&nbsp;</em>
-                <i />
+                <img className="report-print-signature-image" src={allUnitsSignatories.right.image} alt="" />
                 <strong>{allUnitsSignatories.right.name}</strong>
                 {allUnitsSignatories.right.nip && <small>NIP. {allUnitsSignatories.right.nip}</small>}
               </div>

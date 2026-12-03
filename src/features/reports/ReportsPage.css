@@ -113,6 +113,11 @@
 	.report-print-meta { display: flex; justify-content: center; gap: 30px; margin: 0 0 10px; text-align: center; }
 	.report-print-meta dt { color: #444; font-size: 7.5pt; text-transform: uppercase; letter-spacing: .05em; }
 	.report-print-meta dd { margin: 1px 0 0; font-size: 10pt; font-weight: 600; }
+	.report-print-meta-line { justify-content: space-between; gap: 12px; margin-bottom: 8px; text-align: left; font-size: 10pt; }
+	.report-print-meta-line > div { display: flex; align-items: baseline; }
+	.report-print-meta-line dt { color: #222; font-size: 10pt; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+	.report-print-meta-line dt::after { content: ' : '; }
+	.report-print-meta-line dd { margin: 0; font-size: 10pt; font-weight: 400; }
 	.report-print-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
 	.report-print-table thead { display: table-header-group; }
 	.report-print-table tr { break-inside: avoid; }
@@ -128,6 +133,8 @@
 	.report-print-signature { display: flex; width: 40%; flex-direction: column; align-items: center; text-align: center; font-size: 10pt; }
 	.report-print-signature em { color: #333; font-size: 8.5pt; font-style: normal; }
 	.report-print-signature i { height: 50px; }
+	.report-print-signature-image { display: block; width: auto; height: 72px; max-width: 190px; margin: -10px 0 -8px; object-fit: contain; mix-blend-mode: multiply; }
+	.report-print-signature-image.is-stamp { position: relative; left: -44px; height: 108px; max-width: 210px; margin: -22px 0 -16px; }
 	.report-print-signature strong { line-height: 1.15; border-bottom: 1px solid #333; font-weight: 600; }
 	.report-print-signature small { margin-top: 4px; color: #333; font-size: 9pt; }
 	.report-print-unit-title { break-after: avoid; }

@@ -172,6 +172,14 @@ describe('ReportsPage cetak semua unit', () => {
       expect.stringContaining('is-baik'),
       expect.stringContaining('is-baik'),
     ])
+
+    const meta = container.querySelector('.report-print-meta-line')
+    expect(meta?.textContent).toContain('Periode')
+    expect(meta?.textContent).toContain('Jumlah unit')
+    expect(meta?.textContent).toContain('2')
+    const signatureImages = container.querySelectorAll('.report-print-signature-image')
+    expect(signatureImages).toHaveLength(2)
+    expect(signatureImages[0].className).toContain('is-stamp')
   })
 })
 
