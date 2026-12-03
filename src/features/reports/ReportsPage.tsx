@@ -492,14 +492,14 @@ function ReportsPage() {
               <div className="report-print-signature">
                 <span>Mengetahui,</span>
                 <em>{allUnitsSignatories.left.role}</em>
-                <img className="report-print-signature-image is-stamp" src={allUnitsSignatories.left.image} alt="" />
+                <div className="report-print-signature-slot"><img className="report-print-signature-image is-stamp" src={allUnitsSignatories.left.image} alt="" /></div>
                 <strong>{allUnitsSignatories.left.name}</strong>
                 {allUnitsSignatories.left.nip && <small>NIP. {allUnitsSignatories.left.nip}</small>}
               </div>
               <div className="report-print-signature">
                 <span>{allUnitsSignatories.right.role}</span>
                 <em>&nbsp;</em>
-                <img className="report-print-signature-image" src={allUnitsSignatories.right.image} alt="" />
+                <div className="report-print-signature-slot"><img className="report-print-signature-image" src={allUnitsSignatories.right.image} alt="" /></div>
                 <strong>{allUnitsSignatories.right.name}</strong>
                 {allUnitsSignatories.right.nip && <small>NIP. {allUnitsSignatories.right.nip}</small>}
               </div>

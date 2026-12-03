@@ -133,8 +133,9 @@
 	.report-print-signature { display: flex; width: 40%; flex-direction: column; align-items: center; text-align: center; font-size: 10pt; }
 	.report-print-signature em { color: #333; font-size: 8.5pt; font-style: normal; }
 	.report-print-signature i { height: 50px; }
-	.report-print-signature-image { display: block; width: auto; height: 72px; max-width: 190px; margin: -10px 0 -8px; object-fit: contain; mix-blend-mode: multiply; }
-	.report-print-signature-image.is-stamp { position: relative; left: -44px; height: 108px; max-width: 210px; margin: -22px 0 -16px; }
+	.report-print-signature-slot { display: flex; align-items: center; justify-content: center; height: 96px; margin: -18px 0 -12px; }
+	.report-print-signature-image { display: block; width: auto; height: 72px; max-width: 190px; object-fit: contain; mix-blend-mode: multiply; }
+	.report-print-signature-image.is-stamp { position: relative; left: -44px; height: 108px; max-width: 210px; }
 	.report-print-signature strong { line-height: 1.15; border-bottom: 1px solid #333; font-weight: 600; }
 	.report-print-signature small { margin-top: 4px; color: #333; font-size: 9pt; }
 	.report-print-unit-title { break-after: avoid; }

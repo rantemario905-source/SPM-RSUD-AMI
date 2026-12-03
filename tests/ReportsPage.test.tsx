@@ -180,6 +180,7 @@ describe('ReportsPage cetak semua unit', () => {
     const signatureImages = container.querySelectorAll('.report-print-signature-image')
     expect(signatureImages).toHaveLength(2)
     expect(signatureImages[0].className).toContain('is-stamp')
+    expect(container.querySelectorAll('.report-print-signature-slot')).toHaveLength(2)
   })
 })
 
