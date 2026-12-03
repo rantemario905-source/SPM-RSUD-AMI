@@ -17,9 +17,16 @@ vi.mock('../src/auth/AuthContext', () => ({ useAuth: () => authState }))
 
 const database = vi.hoisted(() => ({ units: [] as Row[], profiles: [] as Row[], indicators: [] as Row[], report_periods: [] as Row[], reports: [] as Row[], report_entries: [] as Row[], indicator_helper_records: [] as Row[] }))
 
+const storageOps = vi.hoisted(() => ({
+  current: [] as { action: string; bucket: string; path: string }[],
+  state: { uploadError: null as { code: string; message: string } | null },
+}))
+
 vi.mock('../src/lib/supabase', async () => {
   const { createFakeClient } = await import('./support/fake-supabase')
   const client = createFakeClient(database)
+  storageOps.current = client.storageOperations
+  storageOps.state = client.storageState
   return { getSupabaseClient: () => client }
 })
 
@@ -68,6 +75,8 @@ beforeEach(() => {
   database.profiles = [{ ...admin }]
   database.indicators = []
   database.indicator_helper_records = []
+  storageOps.current.splice(0, storageOps.current.length)
+  storageOps.state.uploadError = null
 })
 
 afterEach(() => {
@@ -238,5 +247,67 @@ describe('IndicatorsPage', () => {
 
     expect((await within(dialog).findByRole('alert')).textContent).toContain('sudah digunakan')
     expect(database.indicators).toHaveLength(2)
+  })
+
+  it('mengunggah berkas cara perhitungan uraian SPM dan menyimpan path-nya', async () => {
+    database.indicators = [indicatorRow()]
+    render(<IndicatorsPage />)
+    await screen.findByText('Penegakan diagnosis TB')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit RJ-06' }))
+    const dialog = await screen.findByRole('dialog')
+    const file = new File(['uraian perhitungan'], 'uraian.pdf', { type: 'application/pdf' })
+    fireEvent.change(within(dialog).getByLabelText('Berkas cara perhitungan uraian SPM'), { target: { files: [file] } })
+    expect(within(dialog).getByText(/uraian\.pdf/)).toBeTruthy()
+    submitModal(dialog)
+
+    expect(await screen.findByText('RJ-06 diperbarui di database.')).toBeTruthy()
+    expect(storageOps.current).toHaveLength(1)
+    expect(storageOps.current[0]).toMatchObject({ action: 'upload', bucket: 'spm-dictionaries' })
+    expect(storageOps.current[0].path).toMatch(/^ind-1\/uraian-\d+\.pdf$/)
+    expect(database.indicators[0].dictionary_path).toBe(storageOps.current[0].path)
+    expect(database.indicators[0].dictionary_updated_at).toBeTruthy()
+  })
+
+  it('tetap menyimpan indikator saat unggah berkas ditolak kebijakan penyimpanan', async () => {
+    database.indicators = [indicatorRow()]
+    storageOps.state.uploadError = { code: '42501', message: 'new row violates row-level security policy' }
+    render(<IndicatorsPage />)
+    await screen.findByText('Penegakan diagnosis TB')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit RJ-06' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Berkas cara perhitungan uraian SPM'), { target: { files: [new File(['x'], 'uraian.png', { type: 'image/png' })] } })
+    submitModal(dialog)
+
+    expect(await screen.findByText('RJ-06 diperbarui di database.')).toBeTruthy()
+    expect((await screen.findAllByText(/kebijakan penyimpanan Supabase/)).length).toBeGreaterThan(0)
+    expect(database.indicators[0].name).toBe('Penegakan diagnosis TB')
+    expect(database.indicators[0].dictionary_path ?? null).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('menolak berkas uraian SPM yang bukan PDF atau foto', async () => {
+    database.indicators = [indicatorRow()]
+    render(<IndicatorsPage />)
+    await screen.findByText('Penegakan diagnosis TB')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit RJ-06' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Berkas cara perhitungan uraian SPM'), { target: { files: [new File(['x'], 'uraian.docx', { type: 'application/msword' })] } })
+
+    expect((within(dialog).getByRole('alert').textContent)).toContain('harus PDF, JPG, atau PNG')
+    expect(storageOps.current).toHaveLength(0)
+  })
+
+  it('membuka modal uraian SPM dari baris indikator yang punya berkas', async () => {
+    database.indicators = [indicatorRow({ dictionary_path: 'ind-1/uraian.pdf', dictionary_updated_at: '2026-12-01T00:00:00.000Z' })]
+    render(<IndicatorsPage />)
+    await screen.findByText('Penegakan diagnosis TB')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cara perhitungan uraian SPM RJ-06' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('CARA PERHITUNGAN URAIAN SPM')).toBeTruthy()
+    expect(dialog.querySelector('iframe')?.getAttribute('src')).toContain('spm-dictionaries/ind-1/uraian.pdf')
   })
 })

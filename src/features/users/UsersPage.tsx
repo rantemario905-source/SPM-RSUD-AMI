@@ -30,7 +30,7 @@ const permissionLabels: { key: string; label: string }[] = [
   { key: 'view_audit', label: 'Lihat audit' },
   { key: 'manage_users', label: 'Kelola unit & pengguna' },
   { key: 'edit_locked_periods', label: 'Edit periode terkunci' },
-  { key: 'simple_view', label: 'Tampilan Pimpinan (Ringkasan + Rekap lintas unit)' },
+  { key: 'simple_view', label: 'Tampilan Pimpinan (Ringkasan + Rekap & unduh + Rekap lintas unit)' },
 ]
 
 const baseRoles: UserRole[] = ['officer', 'unit_head', 'leadership']
@@ -500,7 +500,7 @@ function UsersPage() {
               <fieldset className="permission-fieldset"><legend>Izin akses</legend><div className="permission-grid">{permissionLabels.map(({ key, label }) => {
                 const lockedBySimpleView = Boolean(form.permissions.simple_view) && key !== 'simple_view' && key !== 'view_dashboard'
                 return <label className={`permission-item${key === 'simple_view' ? ' permission-item-wide' : ''}`} key={key}><input type="checkbox" checked={Boolean(form.permissions[key])} disabled={lockedBySimpleView} onChange={() => togglePermission(key)} /><span>{label}</span></label>
-              })}</div>{form.permissions.simple_view && <p className="permission-note">Menu lain disembunyikan. Akun hanya melihat halaman Ringkasan dan Rekap lintas unit.</p>}</fieldset>
+              })}</div>{form.permissions.simple_view && <p className="permission-note">Menu lain disembunyikan. Akun hanya melihat halaman Ringkasan, Rekap & unduh, dan Rekap lintas unit.</p>}</fieldset>
               <div className="users-modal-actions">
                 <button className="secondary-button" type="button" onClick={closeProfileDialog} disabled={saving}><X size={15} /> Batal</button>
                 <button className="primary-button" type="submit" disabled={saving || loading || (needsUnit && !units.length)}>{form.id ? <Check size={15} /> : <UserRoundPlus size={15} />} {form.id ? 'Simpan perubahan' : 'Tautkan profil'}</button>

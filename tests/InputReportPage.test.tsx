@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Row } from './support/fake-supabase'
 import InputReportPage from '../src/features/reports/InputReportPage'
@@ -273,5 +273,20 @@ describe('InputReportPage', () => {
 
     expect(screen.getByText('0 %')).toBeTruthy()
     expect(screen.queryByText('Belum dihitung')).toBeNull()
+  })
+
+  it('menampilkan tombol Uraian SPM hanya untuk indikator yang punya berkas', async () => {
+    render(<InputReportPage />)
+    await screen.findByLabelText('Capaian Proper lingkungan')
+    expect(screen.queryByRole('button', { name: /Uraian SPM/ })).toBeNull()
+    cleanup()
+
+    database.indicators = [indicatorRow({ dictionary_path: 'ind-1/uraian.pdf', dictionary_updated_at: '2026-12-01T00:00:00.000Z' })]
+    render(<InputReportPage />)
+    fireEvent.click(await screen.findByRole('button', { name: /Uraian SPM/ }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Proper lingkungan')).toBeTruthy()
+    expect(dialog.querySelector('iframe')?.getAttribute('src')).toContain('storage/v1/object/public/spm-dictionaries/ind-1/uraian.pdf')
   })
 })

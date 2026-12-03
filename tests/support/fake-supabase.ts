@@ -14,8 +14,38 @@ type Operation = 'select' | 'update' | 'insert' | 'upsert' | 'delete'
 
 type FakeError = { code: string; message: string }
 
+export interface FakeStorageOperation {
+  action: 'upload' | 'remove'
+  bucket: string
+  path: string
+  file?: File
+}
+
+export interface FakeStorageState {
+  uploadError: { code: string; message: string } | null
+}
+
 export function createFakeClient(database: FakeDatabase) {
   let sequence = 0
+  const storageOperations: FakeStorageOperation[] = []
+  const storageState: FakeStorageState = { uploadError: null }
+
+  const storage = {
+    from(bucket: string) {
+      return {
+        upload: (path: string, file: File) => {
+          if (storageState.uploadError) return Promise.resolve({ data: null, error: storageState.uploadError })
+          storageOperations.push({ action: 'upload', bucket, path, file })
+          return Promise.resolve({ data: { path, id: path, fullPath: `${bucket}/${path}` }, error: null })
+        },
+        remove: (paths: string[]) => {
+          paths.forEach((path) => storageOperations.push({ action: 'remove', bucket, path }))
+          return Promise.resolve({ data: paths.map((path) => ({ name: path })), error: null })
+        },
+        getPublicUrl: (path: string) => ({ data: { publicUrl: `https://example.test/storage/v1/object/public/${bucket}/${path}` } }),
+      }
+    },
+  }
 
   function uniqueViolation(table: keyof FakeDatabase, payload: Row, excluded: Row[]): FakeError | null {
     if (payload.code === undefined) return null
@@ -163,5 +193,5 @@ export function createFakeClient(database: FakeDatabase) {
     return builder
   }
 
-  return { from }
+  return { from, storage, storageOperations, storageState }
 }

@@ -26,7 +26,7 @@ export function isSimpleView(role: string | null, permissions: Record<string, bo
 export function allowedPages(role: string | null, permissions: Record<string, boolean> | null | undefined, isPreview: boolean): AppPage[] {
   if (isPreview) return allPages
   if (role === 'admin') return allPages
-  if (isSimpleView(role, permissions, isPreview)) return ['dashboard', 'crossunit']
+  if (isSimpleView(role, permissions, isPreview)) return ['dashboard', 'reports', 'crossunit']
   const base = role ? rolePages[role] ?? basePages : basePages
   const extra = permissionPages
     .filter(({ permission }) => Boolean(permissions?.[permission]))

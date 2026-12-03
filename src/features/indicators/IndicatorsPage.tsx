@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Check, CircleAlert, Info, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { BookOpen, Check, CircleAlert, Info, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 import { sampleUnits, type IndicatorCalculation, type IndicatorEntry } from '../../data/sample-indicators'
 import { useAuth } from '../../auth/AuthContext'
 import { getSupabaseClient } from '../../lib/supabase'
 import { calculationOption, calculationOptions, calculationPreview } from '../../lib/spm-calculation'
-import { indicatorColumns, loadIndicators, loadProfile, loadUnits, scopedUnitIds, type SpmIndicator, type SpmProfile, type SpmUnit } from '../../lib/spm-data'
+import { dictionaryBucket, dictionaryExtension, dictionaryFileName, dictionaryFilePath, dictionaryIsPdf, dictionaryMaxBytes, dictionaryUrl, indicatorColumns, loadIndicators, loadProfile, loadUnits, scopedUnitIds, type SpmIndicator, type SpmProfile, type SpmUnit } from '../../lib/spm-data'
 import { helperKindOption, helperKindOptions, type HelperKind } from '../../lib/spm-helper'
 import ConfirmDialog from '../../components/feedback/ConfirmDialog'
+import DictionaryFileModal from '../../components/dictionary/DictionaryFileModal'
 import './IndicatorsPage.css'
 
 interface CatalogIndicator extends IndicatorEntry {
@@ -16,6 +17,8 @@ interface CatalogIndicator extends IndicatorEntry {
   enabled: boolean
   helperKind?: HelperKind | null
   helperMinSample?: number | null
+  dictionaryPath?: string | null
+  dictionaryUpdatedAt?: string | null
 }
 
 interface IndicatorForm {
@@ -31,6 +34,9 @@ interface IndicatorForm {
   scale: string
   resultUnit: string
   effectiveYear: string
+  dictionaryPath: string
+  dictionaryUpdatedAt: string
+  removeDictionary: boolean
 }
 
 const emptyForm: IndicatorForm = {
@@ -46,6 +52,9 @@ const emptyForm: IndicatorForm = {
   scale: '1000',
   resultUnit: 'per 1.000 pasien',
   effectiveYear: '2026',
+  dictionaryPath: '',
+  dictionaryUpdatedAt: '',
+  removeDictionary: false,
 }
 
 const tablePreviewRows = 10
@@ -86,6 +95,8 @@ function fromDatabase(indicator: SpmIndicator): CatalogIndicator {
     enabled: indicator.active,
     helperKind: indicator.helper_kind ?? null,
     helperMinSample: indicator.helper_min_sample ?? null,
+    dictionaryPath: indicator.dictionary_path ?? null,
+    dictionaryUpdatedAt: indicator.dictionary_updated_at ?? null,
   }
 }
 
@@ -99,6 +110,15 @@ function describeIndicatorError(error: unknown, code: string) {
   }
   if (error instanceof Error) return error.message
   return 'Indikator gagal disimpan.'
+}
+
+function describeDictionaryError(error: unknown) {
+  const candidate = error as { message?: string } | null
+  const message = candidate?.message || 'galat tidak dikenal'
+  if (/row-level security|policy|not authorized|permission denied/i.test(message)) {
+    return 'berkas ditolak kebijakan penyimpanan Supabase. Jalankan migrasi 202612010001_indicator_dictionary_files.sql di SQL Editor lalu coba lagi'
+  }
+  return message
 }
 
 function IndicatorsPage() {
@@ -120,6 +140,8 @@ function IndicatorsPage() {
   const [formError, setFormError] = useState('')
   const [toast, setToast] = useState('')
   const [pendingDelete, setPendingDelete] = useState<CatalogIndicator | null>(null)
+  const [dictionaryFile, setDictionaryFile] = useState<File | null>(null)
+  const [dictionaryTarget, setDictionaryTarget] = useState<CatalogIndicator | null>(null)
   const tableWrapRef = useRef<HTMLDivElement | null>(null)
   const [tableMaxHeight, setTableMaxHeight] = useState<number | null>(null)
   const activeCalculation = calculationOption(form.calculation)
@@ -204,6 +226,7 @@ function IndicatorsPage() {
     setEditingId(null)
     setEditingCode('')
     setForm({ ...emptyForm, unitId: units[0]?.id ?? '' })
+    setDictionaryFile(null)
     setNotice('')
     setFormError('')
     setDialog('create')
@@ -225,10 +248,34 @@ function IndicatorsPage() {
       scale: String(indicator.scale ?? 1000),
       resultUnit: indicator.resultUnit ?? 'per 1.000 pasien',
       effectiveYear: String(indicator.effectiveYear),
+      dictionaryPath: indicator.dictionaryPath ?? '',
+      dictionaryUpdatedAt: indicator.dictionaryUpdatedAt ?? '',
+      removeDictionary: false,
     })
+    setDictionaryFile(null)
     setNotice('')
     setFormError('')
     setDialog('edit')
+  }
+
+  function pickDictionaryFile(file: File | null) {
+    if (!file) {
+      setDictionaryFile(null)
+      return
+    }
+    if (!dictionaryExtension(file)) {
+      setDictionaryFile(null)
+      setFormError('Berkas uraian harus PDF, JPG, atau PNG.')
+      return
+    }
+    if (file.size > dictionaryMaxBytes) {
+      setDictionaryFile(null)
+      setFormError('Ukuran berkas uraian melebihi 10 MB.')
+      return
+    }
+    setFormError('')
+    setDictionaryFile(file)
+    setForm((current) => ({ ...current, removeDictionary: false }))
   }
 
   async function saveIndicator(event: FormEvent<HTMLFormElement>) {
@@ -289,6 +336,7 @@ function IndicatorsPage() {
     setFormError('')
     try {
       let saved = changed
+      let fileWarning = ''
       if (client) {
         const record = {
           code: changed.code,
@@ -311,6 +359,47 @@ function IndicatorsPage() {
           : await client.from('indicators').insert(record).select(indicatorColumns).single()
         if (result.error) throw result.error
         saved = fromDatabase(result.data as SpmIndicator)
+
+        let nextPath = form.dictionaryPath
+        let nextUpdatedAt = form.dictionaryUpdatedAt
+        let dictionaryChanged = false
+        let uploadedPath = ''
+        let removalAfterSave = ''
+        try {
+          if (!saved.id) throw new Error('indikator tersimpan tanpa ID')
+          if (dictionaryFile) {
+            const targetPath = dictionaryFilePath(saved.id, dictionaryExtension(dictionaryFile))
+            const { error: uploadError } = await client.storage.from(dictionaryBucket).upload(targetPath, dictionaryFile, { contentType: dictionaryFile.type })
+            if (uploadError) throw uploadError
+            uploadedPath = targetPath
+            removalAfterSave = form.dictionaryPath
+            nextPath = targetPath
+            nextUpdatedAt = new Date().toISOString()
+            dictionaryChanged = true
+          } else if (form.removeDictionary && form.dictionaryPath) {
+            removalAfterSave = form.dictionaryPath
+            nextPath = ''
+            nextUpdatedAt = ''
+            dictionaryChanged = true
+          }
+          if (dictionaryChanged) {
+            const { data, error: dictionaryError } = await client.from('indicators')
+              .update({ dictionary_path: nextPath || null, dictionary_updated_at: nextUpdatedAt || null })
+              .eq('id', saved.id)
+              .select(indicatorColumns)
+              .single()
+            if (dictionaryError) throw dictionaryError
+            saved = fromDatabase(data as SpmIndicator)
+          }
+          if (removalAfterSave) {
+            await client.storage.from(dictionaryBucket).remove([removalAfterSave])
+          }
+        } catch (dictionaryError) {
+          if (uploadedPath) {
+            await client.storage.from(dictionaryBucket).remove([uploadedPath])
+          }
+          fileWarning = `Indikator tersimpan, tetapi berkas uraian SPM gagal diperbarui: ${describeDictionaryError(dictionaryError)}.`
+        }
       }
       if (isEditing) {
         const targetId = editingRowId
@@ -319,6 +408,11 @@ function IndicatorsPage() {
         setIndicators((current) => [...current, saved])
       }
       setNotice(`${saved.code} ${isEditing ? 'diperbarui' : 'ditambahkan'}${client ? ' di database.' : ' di pratinjau.'}`)
+      if (fileWarning) {
+        setError(fileWarning)
+        setToast(fileWarning)
+      }
+      setDictionaryFile(null)
       setDialog(null)
     } catch (saveError) {
       const message = describeIndicatorError(saveError, changed.code)
@@ -343,6 +437,9 @@ function IndicatorsPage() {
         }
       }
       setIndicators((current) => current.filter((item) => !(item.id === indicator.id && item.code === indicator.code)))
+      if (client && indicator.dictionaryPath) {
+        await client.storage.from(dictionaryBucket).remove([indicator.dictionaryPath])
+      }
       setNotice(`Indikator ${indicator.code} dihapus${client ? ' dari database.' : ' dari pratinjau.'}`)
       setToast(`Indikator ${indicator.code} dihapus.`)
     } catch (deleteError) {
@@ -403,7 +500,7 @@ function IndicatorsPage() {
               <td className="catalog-standard">{indicator.standard}</td>
               <td>{indicator.effectiveYear}</td>
               <td><button className={`active-toggle${indicator.enabled ? ' is-enabled' : ''}${writable ? '' : ' is-readonly'}`} type="button" role="switch" aria-checked={indicator.enabled} disabled={!writable || saving} onClick={() => void toggleIndicator(indicator)}><span />{indicator.enabled ? 'Aktif' : 'Nonaktif'}</button></td>
-              <td className="indicator-actions">{writable ? <><button className="edit-indicator-button" type="button" aria-label={`Edit ${indicator.code}`} title="Edit indikator" onClick={() => openEdit(indicator)} disabled={saving}><Pencil size={14} /></button><button className="delete-indicator-button" type="button" aria-label={`Hapus ${indicator.code}`} title="Hapus indikator" onClick={() => setPendingDelete(indicator)} disabled={saving}><Trash2 size={14} /></button></> : <span className="indicator-readonly">—</span>}</td>
+              <td className="indicator-actions">{indicator.dictionaryPath && <button className="dictionary-indicator-button" type="button" aria-label={`Cara perhitungan uraian SPM ${indicator.code}`} title="Cara perhitungan uraian SPM" onClick={() => setDictionaryTarget(indicator)}><BookOpen size={14} /></button>}{writable ? <><button className="edit-indicator-button" type="button" aria-label={`Edit ${indicator.code}`} title="Edit indikator" onClick={() => openEdit(indicator)} disabled={saving}><Pencil size={14} /></button><button className="delete-indicator-button" type="button" aria-label={`Hapus ${indicator.code}`} title="Hapus indikator" onClick={() => setPendingDelete(indicator)} disabled={saving}><Trash2 size={14} /></button></> : !indicator.dictionaryPath ? <span className="indicator-readonly">—</span> : null}</td>
             </tr>
           })}</tbody>
         </table>
@@ -460,11 +557,30 @@ function IndicatorsPage() {
             {form.calculation === 'average'
               ? <><label>Alat bantu perhitungan<select aria-label="Alat bantu perhitungan" value={form.helperKind} onChange={(event) => setForm((current) => ({ ...current, helperKind: event.target.value as HelperKind | '' }))}><option value="">Tanpa alat bantu</option>{helperKindOptions.map((option) => <option key={option.value} value={option.value}>{option.name}</option>)}</select><small className="indicator-field-hint">{form.helperKind ? helperKindOption(form.helperKind)?.unitHint : 'Pilih bila petugas perlu mencatat data per pasien agar jumlah dan total terisi otomatis.'}</small></label>{form.helperKind && <label>Minimal sampel (opsional)<input aria-label="Minimal sampel (opsional)" type="number" min="1" step="1" value={form.helperMinSample} onChange={(event) => setForm((current) => ({ ...current, helperMinSample: event.target.value }))} placeholder="Contoh: 100" /><small className="indicator-field-hint">Hanya peringatan saat sampel belum mencapai angka ini; penyimpanan tetap diperbolehkan.</small></label>}</>
               : null}
+            <fieldset className="indicator-dictionary">
+              <legend>Cara Perhitungan Uraian SPM<small>Berkas PDF atau foto (maks 10 MB) berisi uraian perhitungan. Tampil lewat tombol uraian di daftar indikator dan Input laporan.</small></legend>
+              {form.dictionaryPath && <div className="indicator-dictionary-current">
+                <BookOpen size={15} />
+                <span>{dictionaryFileName(form.dictionaryPath)}</span>
+                <a href={dictionaryUrl(client, form.dictionaryPath, form.dictionaryUpdatedAt)} target="_blank" rel="noreferrer">Lihat</a>
+                <label className="indicator-dictionary-remove"><input type="checkbox" checked={form.removeDictionary} onChange={(event) => setForm((current) => ({ ...current, removeDictionary: event.target.checked }))} /> Hapus berkas</label>
+              </div>}
+              <input type="file" aria-label="Berkas cara perhitungan uraian SPM" accept="application/pdf,image/jpeg,image/png" disabled={auth.isPreview} onChange={(event) => pickDictionaryFile(event.target.files?.[0] ?? null)} />
+              {dictionaryFile && <small className="indicator-field-hint">{dictionaryFile.name} · {Math.max(1, Math.round(dictionaryFile.size / 1024))} KB{form.dictionaryPath ? ' — akan menggantikan berkas lama saat disimpan' : ''}</small>}
+              {auth.isPreview && <small className="indicator-field-hint">Mode pratinjau: berkas tidak diunggah.</small>}
+            </fieldset>
             <div className="indicator-form-actions"><button className="secondary-button" type="button" onClick={() => setDialog(null)}>Batal</button><button className="primary-button" type="submit" disabled={saving || units.length === 0}><Check size={15} />{saving ? 'Menyimpan…' : 'Simpan indikator'}</button></div>
           </form>
         </section>
       </div>}
       {toast && <div className="indicators-toast" role="status">{toast}</div>}
+      {dictionaryTarget?.dictionaryPath && <DictionaryFileModal
+        code={dictionaryTarget.code}
+        name={dictionaryTarget.name}
+        url={dictionaryUrl(client, dictionaryTarget.dictionaryPath, dictionaryTarget.dictionaryUpdatedAt)}
+        isPdf={dictionaryIsPdf(dictionaryTarget.dictionaryPath)}
+        onClose={() => setDictionaryTarget(null)}
+      />}
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title="Hapus indikator"

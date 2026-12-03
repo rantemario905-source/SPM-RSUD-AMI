@@ -23,6 +23,8 @@ export interface SpmIndicator {
   effective_from: string
   effective_until: string | null
   active: boolean
+  dictionary_path: string | null
+  dictionary_updated_at: string | null
 }
 
 export interface SpmPeriod {
@@ -84,7 +86,40 @@ export async function loadUnits(client: SupabaseClient) {
   return (data ?? []) as SpmUnit[]
 }
 
-export const indicatorColumns = 'id, code, service_name, name, operational_definition, standard, calculation_method, helper_kind, helper_min_sample, unit_label, calculation_scale, result_unit, unit_id, effective_from, effective_until, active'
+export const indicatorColumns = 'id, code, service_name, name, operational_definition, standard, calculation_method, helper_kind, helper_min_sample, unit_label, calculation_scale, result_unit, unit_id, effective_from, effective_until, active, dictionary_path, dictionary_updated_at'
+
+export const dictionaryBucket = 'spm-dictionaries'
+export const dictionaryMaxBytes = 10 * 1024 * 1024
+
+const dictionaryExtensions: Record<string, string> = {
+  'application/pdf': 'pdf',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+}
+
+export function dictionaryExtension(file: File) {
+  return dictionaryExtensions[file.type] ?? ''
+}
+
+export function dictionaryFilePath(indicatorId: string, extension: string, stamp = Date.now()) {
+  return `${indicatorId}/uraian-${stamp}.${extension}`
+}
+
+export function dictionaryUrl(client: SupabaseClient | null, path?: string | null, updatedAt?: string | null) {
+  if (!client || !path) return ''
+  const url = client.storage.from(dictionaryBucket).getPublicUrl(path).data.publicUrl
+  if (!url) return ''
+  return updatedAt ? `${url}?v=${encodeURIComponent(updatedAt)}` : url
+}
+
+export function dictionaryIsPdf(path?: string | null) {
+  return Boolean(path && path.toLowerCase().endsWith('.pdf'))
+}
+
+export function dictionaryFileName(path?: string | null) {
+  const extension = path?.split('.').pop()?.toLowerCase() ?? ''
+  return extension ? `Uraian SPM.${extension === 'jpeg' ? 'jpg' : extension}` : ''
+}
 
 export async function loadIndicators(client: SupabaseClient, unitId?: string | string[]) {
   let request = client

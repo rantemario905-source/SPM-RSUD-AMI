@@ -45,9 +45,10 @@ describe('allowedPages', () => {
     expect(canAccessPage('officer', {}, false, 'indicators')).toBe(false)
   })
 
-  it('membatasi Tampilan Pimpinan ke Ringkasan dan Rekap lintas unit', () => {
-    expect(allowedPages('leadership', { view_dashboard: true, simple_view: true, view_all_reports: true, manage_indicators: true }, false)).toEqual(['dashboard', 'crossunit'])
+  it('membatasi Tampilan Pimpinan ke Ringkasan, Rekap & unduh, dan Rekap lintas unit', () => {
+    expect(allowedPages('leadership', { view_dashboard: true, simple_view: true, view_all_reports: true, manage_indicators: true }, false)).toEqual(['dashboard', 'reports', 'crossunit'])
     expect(canAccessPage('leadership', { simple_view: true }, false, 'crossunit')).toBe(true)
+    expect(canAccessPage('leadership', { simple_view: true }, false, 'reports')).toBe(true)
     expect(canAccessPage('leadership', { simple_view: true }, false, 'dashboard')).toBe(true)
     expect(canAccessPage('leadership', { simple_view: true }, false, 'indicators')).toBe(false)
   })

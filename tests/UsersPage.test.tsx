@@ -180,7 +180,7 @@ describe('UsersPage', () => {
 
     fireEvent.click(simple)
     expect(simple.checked).toBe(true)
-    expect(within(dialog).getByText(/Menu lain disembunyikan/)).toBeTruthy()
+    expect(within(dialog).getByText(/Menu lain disembunyikan/).textContent).toContain('Rekap & unduh')
     expect((within(dialog).getByRole('checkbox', { name: 'Input laporan' }) as HTMLInputElement).disabled).toBe(true)
     expect((within(dialog).getByRole('checkbox', { name: 'Lihat ringkasan' }) as HTMLInputElement).checked).toBe(true)
 

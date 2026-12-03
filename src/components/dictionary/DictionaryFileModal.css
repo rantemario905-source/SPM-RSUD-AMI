@@ -1,0 +1,14 @@
+.dictionary-modal { display: flex; width: min(100%, 900px); max-height: calc(100vh - 48px); flex-direction: column; padding: 20px 22px 18px; background: #fff; border: 1px solid #e2e9e3; border-radius: 12px; box-shadow: 0 26px 70px #162c2540; animation: confirm-enter 180ms ease-out both; }
+.dictionary-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 12px; }
+.dictionary-heading .eyebrow { display: inline-flex; align-items: center; gap: 5px; }
+.dictionary-heading h2 { margin: 5px 0 2px; color: var(--ink); font-family: var(--font-display); font-size: 18px; }
+.dictionary-heading small { color: #7b8a82; font-size: 10px; }
+.dictionary-close { display: grid; width: 30px; height: 30px; place-items: center; color: #64766c; background: transparent; border: 0; border-radius: 5px; cursor: pointer; }
+.dictionary-close:hover { color: #244d3b; background: #edf4ef; }
+.dictionary-body { display: grid; flex: 1; min-height: 240px; place-items: stretch; overflow: auto; background: #f4f6f4; border: 1px solid var(--line); border-radius: 6px; }
+.dictionary-frame { width: 100%; height: min(70vh, 620px); border: 0; background: #fff; }
+.dictionary-image { width: 100%; max-height: min(70vh, 620px); padding: 8px; object-fit: contain; }
+.dictionary-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.dictionary-actions .primary-button, .dictionary-actions .secondary-button { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+@media (max-width: 680px) { .dictionary-modal { width: 100%; max-height: 92vh; padding: 16px; }.dictionary-frame { height: 60vh; }.dictionary-actions > * { flex: 1 1 auto; justify-content: center; } }
+@media (prefers-reduced-motion: reduce) { .dictionary-modal { animation: none; } }

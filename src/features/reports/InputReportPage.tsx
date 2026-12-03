@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Building2, CalendarDays, Check, CircleAlert, Info, LockKeyhole, Save, Wrench } from 'lucide-react'
+import { BookOpen, Building2, CalendarDays, Check, CircleAlert, Clock, Info, LockKeyhole, Save } from 'lucide-react'
 import { useAuth } from '../../auth/AuthContext'
 import { sampleUnits, type IndicatorCalculation, type IndicatorEntry } from '../../data/sample-indicators'
 import { getSupabaseClient } from '../../lib/supabase'
 import { calculationOption } from '../../lib/spm-calculation'
 import { achievement, formatAchievement } from '../../lib/spm-achievement'
 import type { HelperKind } from '../../lib/spm-helper'
-import { currentMonthStart, loadIndicators, loadPeriods, loadProfile, loadUnits, periodLabel, profileUnitIds, scopedUnitIds, type SpmIndicator, type SpmPeriod, type SpmProfile, type SpmUnit } from '../../lib/spm-data'
+import { currentMonthStart, dictionaryIsPdf, dictionaryUrl, loadIndicators, loadPeriods, loadProfile, loadUnits, periodLabel, profileUnitIds, scopedUnitIds, type SpmIndicator, type SpmPeriod, type SpmProfile, type SpmUnit } from '../../lib/spm-data'
+import DictionaryFileModal from '../../components/dictionary/DictionaryFileModal'
 import HelperRecordsModal from './HelperRecordsModal'
 import './InputReportPage.css'
 
-interface InputEntry extends IndicatorEntry { indicatorId: string; helperKind?: HelperKind | null; helperMinSample?: number | null }
+interface InputEntry extends IndicatorEntry { indicatorId: string; helperKind?: HelperKind | null; helperMinSample?: number | null; dictionaryPath?: string | null; dictionaryUpdatedAt?: string | null }
 
 const previewPeriods: SpmPeriod[] = [
   { period_start: '2026-10-01', period_end: '2026-10-31', state: 'open' },
@@ -31,6 +32,8 @@ function entryFromIndicator(indicator: SpmIndicator, saved?: Record<string, unkn
     analysis: typeof saved?.analysis === 'string' ? saved.analysis : '',
     helperKind: indicator.helper_kind ?? null,
     helperMinSample: indicator.helper_min_sample ?? null,
+    dictionaryPath: indicator.dictionary_path ?? null,
+    dictionaryUpdatedAt: indicator.dictionary_updated_at ?? null,
   }
 }
 
@@ -50,6 +53,7 @@ function InputReportPage() {
   const [entries, setEntries] = useState<InputEntry[]>(auth.isPreview ? sampleUnits[0].indicators.map((entry) => ({ ...entry, indicatorId: entry.code })) : [])
   const [reportId, setReportId] = useState<string | null>(null)
   const [helperEntry, setHelperEntry] = useState<InputEntry | null>(null)
+  const [dictionaryEntry, setDictionaryEntry] = useState<InputEntry | null>(null)
   const [loadingSetup, setLoadingSetup] = useState(!auth.isPreview)
   const [loadingEntries, setLoadingEntries] = useState(!auth.isPreview)
   const [saving, setSaving] = useState(false)
@@ -206,7 +210,7 @@ function InputReportPage() {
         const withoutDenominator = direct || freeText || method === 'numerator'
         const disabled = Boolean(lockedReadOnly) || !canInput || loadingEntries
         return <tr key={entry.indicatorId}>
-          <td className="indicator-cell"><strong>{entry.name}</strong><small>{entry.definition}</small><span className="indicator-meta">{entry.code}<span className="calculation-badge">{option.name}</span>{entry.helperKind && <span className="calculation-badge">alat bantu</span>}{entry.helperKind && canOpenHelper && <button className="helper-open" type="button" onClick={() => setHelperEntry(entry)} disabled={disabled}><Wrench size={12} /> Alat bantu</button>}</span></td>
+          <td className="indicator-cell"><strong>{entry.name}</strong><small>{entry.definition}</small><span className="indicator-meta">{entry.code}<span className="calculation-badge">{option.name}</span>{entry.helperKind && <span className="calculation-badge">alat bantu</span>}{entry.dictionaryPath && <button className="helper-open dictionary-open" type="button" onClick={() => setDictionaryEntry(entry)}><BookOpen size={12} /> Uraian SPM</button>}{entry.helperKind && canOpenHelper && <button className="helper-open" type="button" onClick={() => setHelperEntry(entry)} disabled={disabled}><Clock size={12} /> Alat bantu</button>}</span></td>
           <td className="standard-cell">{entry.standard}</td>
           {freeText
             ? <td><input aria-label={`Capaian ${entry.name}`} title={option.inputHint} type="text" value={entry.resultText ?? ''} disabled={disabled} placeholder="Ketik capaian (mis. Biru)" onChange={(event) => updateEntry(index, 'resultText', event.target.value)} /></td>
@@ -243,6 +247,13 @@ function InputReportPage() {
             ? { ...entry, numerator: result.numerator === null ? '' : String(result.numerator), denominator: result.denominator === null ? '' : String(result.denominator) }
             : entry))
         }}
+      />}
+      {dictionaryEntry?.dictionaryPath && <DictionaryFileModal
+        code={dictionaryEntry.code}
+        name={dictionaryEntry.name}
+        url={dictionaryUrl(client, dictionaryEntry.dictionaryPath, dictionaryEntry.dictionaryUpdatedAt)}
+        isPdf={dictionaryIsPdf(dictionaryEntry.dictionaryPath)}
+        onClose={() => setDictionaryEntry(null)}
       />}
     </section>
   )

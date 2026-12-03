@@ -37,6 +37,7 @@ function buildPreview() {
         helper_min_sample: null,
         unit_label: item.unit, calculation_scale: item.scale ?? null, result_unit: item.resultUnit ?? '%',
         unit_id: unit.id, effective_from: '2026-01-01', effective_until: null, active: true,
+        dictionary_path: null, dictionary_updated_at: null,
       })
       entries.push({
         report_id: reportId, indicator_id: indicatorId,
