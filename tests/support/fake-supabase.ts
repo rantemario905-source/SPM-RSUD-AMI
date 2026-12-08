@@ -60,16 +60,20 @@ export function createFakeClient(database: FakeDatabase) {
 
   function usageRows() {
     const periodByReport = new Map(database.reports.map((report) => [report.id, report.period_start] as const))
-    const usage = new Map<string, { entryCount: number; lastYear: number | null }>()
+    const usage = new Map<string, { entryCount: number; lastYear: number | null; firstYear: number | null }>()
     for (const entry of database.report_entries) {
       const periodStart = periodByReport.get(entry.report_id)
       if (typeof periodStart !== 'string') continue
       const id = String(entry.indicator_id)
-      const current = usage.get(id) ?? { entryCount: 0, lastYear: null }
+      const current = usage.get(id) ?? { entryCount: 0, lastYear: null, firstYear: null }
       const year = Number(periodStart.slice(0, 4))
-      usage.set(id, { entryCount: current.entryCount + 1, lastYear: current.lastYear === null ? year : Math.max(current.lastYear, year) })
+      usage.set(id, {
+        entryCount: current.entryCount + 1,
+        lastYear: current.lastYear === null ? year : Math.max(current.lastYear, year),
+        firstYear: current.firstYear === null ? year : Math.min(current.firstYear, year),
+      })
     }
-    return [...usage].map(([indicator_id, value]) => ({ indicator_id, entry_count: value.entryCount, last_year: value.lastYear }))
+    return [...usage].map(([indicator_id, value]) => ({ indicator_id, entry_count: value.entryCount, last_year: value.lastYear, first_year: value.firstYear }))
   }
 
   function from(table: keyof FakeDatabase) {

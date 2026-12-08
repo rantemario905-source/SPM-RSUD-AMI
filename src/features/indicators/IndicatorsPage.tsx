@@ -17,6 +17,7 @@ interface CatalogIndicator extends IndicatorEntry {
   effectiveUntil: string | null
   entryCount: number | null
   lastEntryYear: number | null
+  firstEntryYear: number | null
   enabled: boolean
   helperKind?: HelperKind | null
   helperMinSample?: number | null
@@ -42,6 +43,9 @@ interface IndicatorForm {
   removeDictionary: boolean
 }
 
+const tablePreviewRows = 10
+const currentYear = new Date().getFullYear()
+
 const emptyForm: IndicatorForm = {
   unitId: sampleUnits[0].id,
   code: '',
@@ -54,25 +58,23 @@ const emptyForm: IndicatorForm = {
   unit: '%',
   scale: '1000',
   resultUnit: 'per 1.000 pasien',
-  effectiveYear: '2026',
+  effectiveYear: String(currentYear),
   dictionaryPath: '',
   dictionaryUpdatedAt: '',
   removeDictionary: false,
 }
 
-const tablePreviewRows = 10
-const currentYear = new Date().getFullYear()
-
 function yearOf(date: string) {
   return Number(date.slice(0, 4))
 }
 
-function indicatorIsUsed(indicator: Pick<CatalogIndicator, 'entryCount'>) {
-  return indicator.entryCount === null || indicator.entryCount > 0
+function effectiveLabel(indicator: CatalogIndicator) {
+  const until = indicator.effectiveUntil ? yearOf(indicator.effectiveUntil) : null
+  return until && until !== indicator.effectiveYear ? `${indicator.effectiveYear}–${until}` : String(indicator.effectiveYear)
 }
 
-function nextVersionYear(indicator: CatalogIndicator) {
-  return Math.max((indicator.lastEntryYear ?? indicator.effectiveYear) + 1, currentYear)
+function indicatorIsUsed(indicator: Pick<CatalogIndicator, 'entryCount'>) {
+  return indicator.entryCount === null || indicator.entryCount > 0
 }
 
 function getCalculation(indicator: IndicatorEntry): IndicatorCalculation {
@@ -88,11 +90,12 @@ function initialCatalog(): CatalogIndicator[] {
     effectiveUntil: null,
     entryCount: 0,
     lastEntryYear: null,
+    firstEntryYear: null,
     enabled: true,
   })))
 }
 
-function fromDatabase(indicator: SpmIndicator, usage?: { entryCount: number | null; lastYear: number | null }): CatalogIndicator {
+function fromDatabase(indicator: SpmIndicator, usage?: { entryCount: number | null; lastYear: number | null; firstYear: number | null }): CatalogIndicator {
   const calculation = indicator.calculation_method
   return {
     id: indicator.id,
@@ -114,6 +117,7 @@ function fromDatabase(indicator: SpmIndicator, usage?: { entryCount: number | nu
     effectiveUntil: indicator.effective_until ?? null,
     entryCount: usage ? usage.entryCount : null,
     lastEntryYear: usage ? usage.lastYear : null,
+    firstEntryYear: usage ? usage.firstYear : null,
     enabled: indicator.active,
     helperKind: indicator.helper_kind ?? null,
     helperMinSample: indicator.helper_min_sample ?? null,
@@ -158,6 +162,7 @@ function IndicatorsPage() {
   const [usageWarning, setUsageWarning] = useState('')
   const [query, setQuery] = useState('')
   const [unitFilter, setUnitFilter] = useState('all')
+  const [yearFilter, setYearFilter] = useState(String(currentYear))
   const [dialog, setDialog] = useState<'create' | 'edit' | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editingCode, setEditingCode] = useState('')
@@ -172,8 +177,6 @@ function IndicatorsPage() {
   const [tableMaxHeight, setTableMaxHeight] = useState<number | null>(null)
   const activeCalculation = calculationOption(form.calculation)
   const editingRow = dialog === 'edit' ? indicators.find((item) => item.id === editingId) ?? null : null
-  const editingUsed = Boolean(editingRow && indicatorIsUsed(editingRow))
-  const editingVersionYear = editingRow && editingUsed ? nextVersionYear(editingRow) : null
 
   function changeCalculation(next: IndicatorCalculation) {
     setForm((current) => ({
@@ -203,14 +206,18 @@ function IndicatorsPage() {
           client.rpc('spm_indicator_usage'),
         ])
         if (!active) return
-        const usage = new Map<string, { entryCount: number; lastYear: number | null }>()
-        for (const row of (usageResult.data ?? []) as { indicator_id: string; entry_count: number | string; last_year: number | string | null }[]) {
-          usage.set(row.indicator_id, { entryCount: Number(row.entry_count), lastYear: row.last_year === null ? null : Number(row.last_year) })
+        const usage = new Map<string, { entryCount: number; lastYear: number | null; firstYear: number | null }>()
+        for (const row of (usageResult.data ?? []) as { indicator_id: string; entry_count: number | string; last_year: number | string | null; first_year: number | string | null }[]) {
+          usage.set(row.indicator_id, {
+            entryCount: Number(row.entry_count),
+            lastYear: row.last_year === null ? null : Number(row.last_year),
+            firstYear: row.first_year === null ? null : Number(row.first_year),
+          })
         }
         setUsageWarning(usageResult.error ? 'Data pemakaian indikator gagal dimuat, jadi perubahan diperlakukan konservatif: baris yang sudah ada tidak akan ditimpa. Jalankan migrasi 202612080001_indicator_versions.sql agar status versi akurat.' : '')
         setProfile(nextProfile)
         setUnits(scopedUnits)
-        setIndicators(nextIndicators.map((indicator) => fromDatabase(indicator, usageResult.error ? undefined : usage.get(indicator.id) ?? { entryCount: 0, lastYear: null })))
+        setIndicators(nextIndicators.map((indicator) => fromDatabase(indicator, usageResult.error ? undefined : usage.get(indicator.id) ?? { entryCount: 0, lastYear: null, firstYear: null })))
         setForm((current) => ({ ...current, unitId: nextProfile.unit_id && scopedUnits.some((unit) => unit.id === nextProfile.unit_id) ? nextProfile.unit_id : scopedUnits[0]?.id ?? '' }))
         setUnitFilter('all')
       })
@@ -221,11 +228,29 @@ function IndicatorsPage() {
     return () => { active = false }
   }, [client, auth.isPreview, auth.userId])
 
-  const filteredIndicators = useMemo(() => indicators.filter((indicator) => {
+  const yearOptions = useMemo(() => {
+    const years = new Set<number>([currentYear])
+    for (const indicator of indicators) {
+      const from = indicator.effectiveYear
+      const until = indicator.effectiveUntil ? yearOf(indicator.effectiveUntil) : from
+      for (let year = from; year <= Math.max(from, until); year += 1) years.add(year)
+    }
+    return [...years].sort((left, right) => right - left)
+  }, [indicators])
+
+  const yearIndicators = useMemo(() => {
+    const selected = Number(yearFilter)
+    return indicators.filter((indicator) => {
+      const until = indicator.effectiveUntil ? yearOf(indicator.effectiveUntil) : null
+      return indicator.effectiveYear <= selected && (!until || until >= selected)
+    })
+  }, [indicators, yearFilter])
+
+  const filteredIndicators = useMemo(() => yearIndicators.filter((indicator) => {
     const matchesText = `${indicator.code} ${indicator.name} ${indicator.definition}`.toLowerCase().includes(query.toLowerCase())
     const matchesUnit = unitFilter === 'all' || indicator.unitId === unitFilter
     return matchesText && matchesUnit
-  }), [indicators, query, unitFilter])
+  }), [yearIndicators, query, unitFilter])
 
   const scopedIds = profile ? scopedUnitIds(profile) : null
   const canManageAll = auth.isPreview || Boolean(profile?.permissions.view_all_reports) || Boolean(profile?.permissions.manage_users)
@@ -262,7 +287,7 @@ function IndicatorsPage() {
   function openCreate() {
     setEditingId(null)
     setEditingCode('')
-    setForm({ ...emptyForm, unitId: units[0]?.id ?? '' })
+    setForm({ ...emptyForm, unitId: units[0]?.id ?? '', effectiveYear: yearFilter })
     setDictionaryFile(null)
     setNotice('')
     setFormError('')
@@ -346,10 +371,15 @@ function IndicatorsPage() {
       return
     }
 
-    const versioning = Boolean(target && indicatorIsUsed(target))
-    const saveYear = versioning && target ? nextVersionYear(target) : Number(form.effectiveYear)
+    const saveYear = Number(form.effectiveYear)
     if (!Number.isInteger(saveYear) || saveYear < 2000 || saveYear > 2100) {
       const message = 'Tahun mulai berlaku harus berupa angka tahun yang wajar (2000–2100).'
+      setFormError(message)
+      setToast(message)
+      return
+    }
+    if (target && target.firstEntryYear !== null && saveYear > target.firstEntryYear) {
+      const message = `${target.code} sudah punya entri ${target.firstEntryYear}. Tahun mulai tidak bisa setelah ${target.firstEntryYear}.`
       setFormError(message)
       setToast(message)
       return
@@ -384,6 +414,7 @@ function IndicatorsPage() {
       effectiveUntil: null,
       entryCount: target?.entryCount ?? 0,
       lastEntryYear: target?.lastEntryYear ?? null,
+      firstEntryYear: target?.firstEntryYear ?? null,
       enabled: target?.enabled ?? true,
       helperKind: form.calculation === 'average' && form.helperKind ? form.helperKind : null,
       helperMinSample: form.calculation === 'average' && form.helperKind && Number(form.helperMinSample) > 0 ? Number(form.helperMinSample) : null,
@@ -395,8 +426,6 @@ function IndicatorsPage() {
     try {
       let saved = changed
       let fileWarning = ''
-      let closedId: string | null = null
-      let closedUntil = ''
       if (client) {
         const record = {
           code: changed.code,
@@ -415,28 +444,11 @@ function IndicatorsPage() {
           effective_until: null,
           active: changed.enabled,
         }
-        if (versioning && target?.id) {
-          closedUntil = `${saveYear - 1}-12-31`
-          const closeResult = await client.from('indicators').update({ effective_until: closedUntil }).eq('id', target.id)
-          if (closeResult.error) throw closeResult.error
-          const result = await client.from('indicators').insert({
-            ...record,
-            dictionary_path: form.removeDictionary ? null : form.dictionaryPath || null,
-            dictionary_updated_at: form.removeDictionary ? null : form.dictionaryUpdatedAt || null,
-          }).select(indicatorColumns).single()
-          if (result.error) {
-            await client.from('indicators').update({ effective_until: target.effectiveUntil }).eq('id', target.id)
-            throw result.error
-          }
-          saved = fromDatabase(result.data as SpmIndicator, { entryCount: 0, lastYear: null })
-          closedId = target.id
-        } else {
-          const result = editingRowId
-            ? await client.from('indicators').update(record).eq('id', editingRowId).select(indicatorColumns).single()
-            : await client.from('indicators').insert(record).select(indicatorColumns).single()
-          if (result.error) throw result.error
-          saved = fromDatabase(result.data as SpmIndicator, target ? { entryCount: target.entryCount, lastYear: target.lastEntryYear } : { entryCount: 0, lastYear: null })
-        }
+        const result = editingRowId
+          ? await client.from('indicators').update(record).eq('id', editingRowId).select(indicatorColumns).single()
+          : await client.from('indicators').insert(record).select(indicatorColumns).single()
+        if (result.error) throw result.error
+        saved = fromDatabase(result.data as SpmIndicator, target ? { entryCount: target.entryCount, lastYear: target.lastEntryYear, firstYear: target.firstEntryYear } : { entryCount: 0, lastYear: null, firstYear: null })
 
         let nextPath = form.dictionaryPath
         let nextUpdatedAt = form.dictionaryUpdatedAt
@@ -450,12 +462,12 @@ function IndicatorsPage() {
             const { error: uploadError } = await client.storage.from(dictionaryBucket).upload(targetPath, dictionaryFile, { contentType: dictionaryFile.type })
             if (uploadError) throw uploadError
             uploadedPath = targetPath
-            removalAfterSave = versioning ? '' : form.dictionaryPath
+            removalAfterSave = form.dictionaryPath
             nextPath = targetPath
             nextUpdatedAt = new Date().toISOString()
             dictionaryChanged = true
           } else if (form.removeDictionary && form.dictionaryPath) {
-            removalAfterSave = versioning ? '' : form.dictionaryPath
+            removalAfterSave = form.dictionaryPath
             nextPath = ''
             nextUpdatedAt = ''
             dictionaryChanged = true
@@ -479,16 +491,13 @@ function IndicatorsPage() {
           fileWarning = `Indikator tersimpan, tetapi berkas uraian SPM gagal diperbarui: ${describeDictionaryError(dictionaryError)}.`
         }
       }
-      if (closedId) {
-        setIndicators((current) => current.map((item) => item.id === closedId ? { ...item, effectiveUntil: closedUntil } : item).concat(saved))
-      } else if (isEditing) {
+      if (isEditing) {
         setIndicators((current) => current.map((item) => (editingRowId ? item.id === editingRowId : item.code === editingCode) ? saved : item))
       } else {
         setIndicators((current) => [...current, saved])
       }
-      setNotice(versioning
-        ? `${saved.code} diperbarui mulai tahun ${saveYear}. Versi sebelumnya tetap tersimpan.`
-        : `${saved.code} ${isEditing ? 'diperbarui' : 'ditambahkan'}${client ? ' di database.' : ' di pratinjau.'}`)
+      if (!isEditing) setYearFilter(String(saveYear))
+      setNotice(`${saved.code} ${isEditing ? 'diperbarui' : 'ditambahkan'}${client ? ' di database.' : ' di pratinjau.'}`)
       if (fileWarning) {
         setError(fileWarning)
         setToast(fileWarning)
@@ -574,13 +583,14 @@ function IndicatorsPage() {
       {error && <div className="indicator-demo-note" role="alert"><CircleAlert size={16} /><span>{error}</span></div>}
 
       <div className="indicator-summary">
-        <div><span>Total indikator</span><strong>{loading ? '…' : new Set(indicators.map((indicator) => indicator.code)).size}</strong></div>
+        <div><span>Total indikator</span><strong>{loading ? '…' : new Set(yearIndicators.map((indicator) => indicator.code)).size}</strong></div>
         <div><span>Unit terdaftar</span><strong>{units.length}</strong></div>
       </div>
 
       <div className="indicator-toolbar">
         <label className="indicator-search"><Search size={15} /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari kode, nama, atau definisi" /></label>
         <label className="indicator-filter"><span className="sr-only">Filter unit</span><select value={unitFilter} onChange={(event) => setUnitFilter(event.target.value)}><option value="all">Semua unit</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.name}</option>)}</select></label>
+        <label className="indicator-filter"><span className="sr-only">Filter tahun</span><select aria-label="Filter tahun" value={yearFilter} onChange={(event) => setYearFilter(event.target.value)}>{yearOptions.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>
         <span className="indicator-result-count">{filteredIndicators.length} indikator</span>
         <button className="primary-button" type="button" onClick={openCreate} disabled={saving}><Plus size={16} /> Tambah indikator</button>
       </div>
@@ -599,25 +609,25 @@ function IndicatorsPage() {
               <td>{owner?.name ?? 'Unit belum dipilih'}</td>
               <td className="catalog-name"><strong>{indicator.name}</strong><small>{indicator.definition}</small>{indicator.helperKind && <span className="helper-badge">Alat bantu</span>}</td>
               <td className="catalog-standard">{indicator.standard}</td>
-              <td className="indicator-effective">{indicator.effectiveYear}{closed && <small>s.d. {yearOf(indicator.effectiveUntil as string)}</small>}</td>
+              <td className="indicator-effective">{effectiveLabel(indicator)}</td>
               <td><button className={`active-toggle${indicator.enabled ? ' is-enabled' : ''}${canEditRow ? '' : ' is-readonly'}`} type="button" role="switch" aria-checked={indicator.enabled} disabled={!canEditRow || saving} onClick={() => void toggleIndicator(indicator)}><span />{indicator.enabled ? 'Aktif' : 'Nonaktif'}</button></td>
               <td className="indicator-actions">{indicator.dictionaryPath && <button className="dictionary-indicator-button" type="button" aria-label={`Cara perhitungan uraian SPM ${indicator.code}`} title="Cara perhitungan uraian SPM" onClick={() => setDictionaryTarget(indicator)}><BookOpen size={14} /></button>}{canEditRow ? <><button className="edit-indicator-button" type="button" aria-label={`Edit ${indicator.code}`} title="Edit indikator" onClick={() => openEdit(indicator)} disabled={saving}><Pencil size={14} /></button><button className="delete-indicator-button" type="button" aria-label={`Hapus ${indicator.code}`} title="Hapus indikator" onClick={() => setPendingDelete(indicator)} disabled={saving}><Trash2 size={14} /></button></> : !indicator.dictionaryPath ? <span className="indicator-readonly">—</span> : null}</td>
             </tr>
           })}</tbody>
         </table>
-        {filteredIndicators.length === 0 && <div className="indicator-empty">{loading ? 'Memuat data indikator…' : 'Belum ada indikator. Tambahkan indikator pertama atau periksa data unit.'}</div>}
+        {filteredIndicators.length === 0 && <div className="indicator-empty">{loading ? 'Memuat data indikator…' : indicators.length === 0 ? 'Belum ada indikator. Tambahkan indikator pertama atau periksa data unit.' : yearIndicators.length === 0 ? `Belum ada indikator untuk tahun ${yearFilter}. Pilih tahun lain atau tambahkan indikator.` : 'Tidak ada indikator yang cocok dengan pencarian.'}</div>}
       </div>
       {tableMaxHeight && <div className="indicator-scroll-hint">Menampilkan {tablePreviewRows} indikator pertama — gulir di dalam tabel untuk melihat sisanya.</div>}
 
-      <div className="indicator-footnote"><strong>Catatan master:</strong> indikator yang tidak diubah otomatis berlaku terus. Mengubah indikator yang sudah dipakai membuat versi baru; laporan tahun sebelumnya tetap memakai versi lama.</div>
+      <div className="indicator-footnote"><strong>Catatan master:</strong> indikator yang tidak diubah berlaku terus. Indikator yang sudah dipakai boleh dikoreksi pada tahun berjalan; perubahan untuk tahun berikutnya disimpan sebagai versi baru. Laporan tahun sebelumnya tidak berubah.</div>
 
       {dialog && <div className="indicator-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(null) }}>
         <section className="indicator-modal" role="dialog" aria-modal="true" aria-labelledby="indicator-modal-title">
           <div className="indicator-modal-heading"><div><span className="eyebrow">MASTER INDIKATOR</span><h2 id="indicator-modal-title">{dialog === 'create' ? 'Tambah indikator' : 'Edit indikator'}</h2></div><button className="close-modal-button" type="button" onClick={() => setDialog(null)} aria-label="Tutup"><X size={18} /></button></div>
           <form className="indicator-form" onSubmit={saveIndicator}>
             <label>Unit / jenis pelayanan<select required value={form.unitId} onChange={(event) => setForm((current) => ({ ...current, unitId: event.target.value }))}>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.name}</option>)}</select></label>
-            <div className="indicator-form-grid"><label>Kode indikator<input required value={form.code} onChange={(event) => { setForm((current) => ({ ...current, code: event.target.value.toUpperCase() })); setFormError('') }} placeholder="Contoh: IGD-09" /></label>{editingUsed && editingVersionYear ? <label>Tahun mulai berlaku<input readOnly aria-label="Tahun mulai berlaku" value={editingVersionYear} /><small className="indicator-field-hint">Otomatis: indikator sudah dipakai, jadi perubahan menjadi versi baru.</small></label> : <label>Tahun mulai berlaku<input required type="number" min="2000" max="2100" value={form.effectiveYear} onChange={(event) => setForm((current) => ({ ...current, effectiveYear: event.target.value }))} /></label>}</div>
-            {editingUsed && editingVersionYear && <div className="indicator-version-note"><Info size={14} /><span>Indikator ini sudah dipakai di laporan. Perubahan disimpan sebagai versi mulai 1 Januari {editingVersionYear}; laporan tahun sebelumnya tidak berubah.</span></div>}
+            <div className="indicator-form-grid"><label>Kode indikator<input required value={form.code} onChange={(event) => { setForm((current) => ({ ...current, code: event.target.value.toUpperCase() })); setFormError('') }} placeholder="Contoh: IGD-09" /></label><label>Tahun mulai berlaku<input required type="number" min="2000" max="2100" value={form.effectiveYear} onChange={(event) => setForm((current) => ({ ...current, effectiveYear: event.target.value }))} /></label></div>
+            {editingRow && editingRow.firstEntryYear !== null && Number(form.effectiveYear) > editingRow.firstEntryYear && <div className="indicator-version-note"><Info size={14} /><span>Indikator ini sudah punya entri {editingRow.firstEntryYear}. Tahun mulai tidak bisa setelah {editingRow.firstEntryYear}.</span></div>}
             {formError && <div className="indicator-form-error" role="alert"><CircleAlert size={15} /><span>{formError}</span></div>}
             <label>Nama indikator<input required value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} /></label>
             <label>Definisi operasional<textarea required rows={3} value={form.definition} onChange={(event) => setForm((current) => ({ ...current, definition: event.target.value }))} /></label>
@@ -688,8 +698,8 @@ function IndicatorsPage() {
         title={deleteIsClose ? 'Tutup indikator' : 'Hapus indikator'}
         message={pendingDelete
           ? deleteIsClose
-            ? `Indikator "${pendingDelete.code} — ${pendingDelete.name}" sudah dipakai di laporan, jadi tidak dihapus. Indikator ditutup mulai ${deleteCloseYear + 1}; data ${deleteCloseYear} dan sebelumnya tetap tersimpan.`
-            : `Hapus indikator "${pendingDelete.code} — ${pendingDelete.name}"? Tindakan ini tidak dapat dibatalkan.`
+            ? `${pendingDelete.code} sudah dipakai di laporan. Indikator ditutup mulai ${deleteCloseYear + 1}, data ${deleteCloseYear} dan sebelumnya tetap ada.`
+            : `Hapus ${pendingDelete.code}? Data yang dihapus tidak bisa dikembalikan.`
           : ''}
         confirmLabel={deleteIsClose ? 'Tutup' : 'Hapus'}
         confirmIcon={<Trash2 size={15} />}

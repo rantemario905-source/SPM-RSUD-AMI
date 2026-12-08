@@ -28,6 +28,7 @@ function App() {
     if (!client || auth.isPreview) return
     void client.rpc('spm_ensure_periods')
       .then(() => client.rpc('spm_lock_past_periods'), () => undefined)
+      .then(() => client.rpc('spm_ensure_indicator_versions'), () => undefined)
       .then(() => undefined, () => undefined)
   }, [client, auth.isPreview])
 

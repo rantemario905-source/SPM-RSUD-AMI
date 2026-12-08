@@ -2,11 +2,14 @@ import { useEffect, useState } from 'react'
 import { CircleAlert, History } from 'lucide-react'
 import { useAuth } from '../../auth/AuthContext'
 import { demoAudit } from '../../data/demo'
+import type { IndicatorCalculation } from '../../data/sample-indicators'
 import { getSupabaseClient } from '../../lib/supabase'
-import { periodLabel } from '../../lib/spm-data'
+import { calculationName } from '../../lib/spm-calculation'
+import { dictionaryFileName, periodLabel } from '../../lib/spm-data'
+import { helperKindOption, type HelperKind } from '../../lib/spm-helper'
 import './AuditPage.css'
 
-interface AuditItem { title: string; changes: string; person: string; date: string }
+interface AuditItem { title: string; changes: string; person: string; date: string; at?: string }
 
 const fieldLabels: Record<string, string> = {
   numerator: 'Numerator',
@@ -15,6 +18,21 @@ const fieldLabels: Record<string, string> = {
   analysis: 'Analisa',
   evidence_note: 'Catatan bukti',
   period_start: 'Periode',
+  code: 'Kode',
+  service_name: 'Jenis layanan',
+  name: 'Nama indikator',
+  operational_definition: 'Definisi operasional',
+  standard: 'Standar',
+  calculation_method: 'Rumus capaian',
+  unit_label: 'Satuan',
+  calculation_scale: 'Pengali skala',
+  result_unit: 'Satuan hasil',
+  effective_from: 'Berlaku mulai',
+  effective_until: 'Berlaku sampai',
+  active: 'Status',
+  helper_kind: 'Alat bantu',
+  helper_min_sample: 'Minimal sampel',
+  dictionary_path: 'Berkas uraian SPM',
 }
 
 const actionTitles: Record<string, string> = {
@@ -22,6 +40,18 @@ const actionTitles: Record<string, string> = {
   report_updated: 'Laporan diperbarui',
   entry_created: 'Entri indikator dibuat',
   entry_updated: 'Entri indikator diperbarui',
+  indicator_created: 'Indikator dibuat',
+  indicator_updated: 'Indikator diubah',
+  indicator_closed: 'Indikator ditutup',
+  indicator_deleted: 'Indikator dihapus',
+}
+
+const timeFormatter = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
+const dayFormatter = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
+
+function dayLabel(value: string) {
+  const parsed = new Date(`${value}T00:00:00`)
+  return Number.isNaN(parsed.getTime()) ? value : dayFormatter.format(parsed)
 }
 
 function AuditPage() {
@@ -36,14 +66,23 @@ function AuditPage() {
     const supabase = client
     let active = true
     async function loadAudit() {
-      const { data, error: queryError } = await supabase
-        .from('report_audit')
-        .select('id, actor_id, action, old_values, new_values, created_at')
-        .order('created_at', { ascending: false })
-        .limit(100)
-      if (queryError) throw queryError
-      const rows = data ?? []
-      const actorIds = [...new Set(rows.map((row) => row.actor_id).filter((id): id is string => Boolean(id)))]
+      const [reportResult, indicatorResult] = await Promise.all([
+        supabase
+          .from('report_audit')
+          .select('id, actor_id, action, old_values, new_values, created_at')
+          .order('created_at', { ascending: false })
+          .limit(100),
+        supabase
+          .from('indicator_audit')
+          .select('id, code, actor_id, action, old_values, new_values, created_at')
+          .order('created_at', { ascending: false })
+          .limit(100),
+      ])
+      if (reportResult.error) throw reportResult.error
+      const rows = reportResult.data ?? []
+      const indicatorRows = indicatorResult.error ? [] : indicatorResult.data ?? []
+
+      const actorIds = [...new Set([...rows, ...indicatorRows].map((row) => row.actor_id).filter((id): id is string => Boolean(id)))]
       const names = new Map<string, string>()
       if (actorIds.length) {
         const { data: profiles, error: profileError } = await supabase.from('profiles').select('id, full_name').in('id', actorIds)
@@ -60,11 +99,26 @@ function AuditPage() {
         if (key === 'indicator_id') return indicatorNames.get(String(value)) ?? 'Indikator'
         if (key === 'unit_id') return unitNames.get(String(value)) ?? 'Unit'
         if (key === 'period_start') return periodLabel(String(value))
+        if (key === 'effective_from' || key === 'effective_until') return dayLabel(String(value))
+        if (key === 'active') return value === true || value === 'true' ? 'Aktif' : 'Nonaktif'
+        if (key === 'calculation_method') return calculationName(String(value) as IndicatorCalculation)
+        if (key === 'helper_kind') return helperKindOption(String(value) as HelperKind)?.name ?? String(value)
+        if (key === 'dictionary_path') return dictionaryFileName(String(value))
         return String(value)
       }
       const labelOf = (key: string) => fieldLabels[key] ?? key
+      const partsOf = (oldValues: Record<string, unknown>, newValues: Record<string, unknown>, isCreated: boolean, skip: string[] = []) => {
+        const keys = Object.keys(isCreated ? newValues : { ...oldValues, ...newValues }).filter((key) => !skip.includes(key))
+        return keys.flatMap((key) => {
+          const before = resolve(key, oldValues[key])
+          const after = resolve(key, newValues[key])
+          if (isCreated) return after === 'kosong' ? [] : [`${labelOf(key)}: ${after}`]
+          return before === after ? [] : [`${labelOf(key)}: ${before} → ${after}`]
+        })
+      }
+      const personOf = (actorId: unknown) => actorId ? names.get(String(actorId)) ?? 'Pengguna terautentikasi' : 'Sistem'
 
-      return rows.map((row) => {
+      const reportItems: AuditItem[] = rows.map((row) => {
         const oldValues = row.old_values && typeof row.old_values === 'object' ? row.old_values as Record<string, unknown> : {}
         const newValues = row.new_values && typeof row.new_values === 'object' ? row.new_values as Record<string, unknown> : {}
         const isCreated = String(row.action).endsWith('created')
@@ -72,21 +126,34 @@ function AuditPage() {
         const unitId = newValues.unit_id ?? oldValues.unit_id
         const context = indicatorId ? indicatorNames.get(String(indicatorId)) : unitId ? unitNames.get(String(unitId)) : undefined
         const base = actionTitles[String(row.action)] ?? 'Perubahan data'
-        const keys = Object.keys(isCreated ? newValues : { ...oldValues, ...newValues })
-          .filter((key) => key !== 'indicator_id' && key !== 'unit_id')
-        const parts = keys.flatMap((key) => {
-          const before = resolve(key, oldValues[key])
-          const after = resolve(key, newValues[key])
-          if (isCreated) return after === 'kosong' ? [] : [`${labelOf(key)}: ${after}`]
-          return before === after ? [] : [`${labelOf(key)}: ${before} → ${after}`]
-        })
+        const parts = partsOf(oldValues, newValues, isCreated, ['indicator_id', 'unit_id'])
         return {
           title: context ? `${base} · ${context}` : base,
           changes: parts.join(' · ') || 'Tidak ada perubahan nilai tercatat',
-          person: row.actor_id ? names.get(row.actor_id) ?? 'Pengguna terautentikasi' : 'Sistem',
-          date: new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(row.created_at)),
+          person: personOf(row.actor_id),
+          date: timeFormatter.format(new Date(row.created_at)),
+          at: String(row.created_at),
         }
       })
+
+      const indicatorItems: AuditItem[] = indicatorRows.map((row) => {
+        const oldValues = row.old_values && typeof row.old_values === 'object' ? row.old_values as Record<string, unknown> : {}
+        const newValues = row.new_values && typeof row.new_values === 'object' ? row.new_values as Record<string, unknown> : {}
+        const isCreated = String(row.action).endsWith('created')
+        const parts = partsOf(oldValues, newValues, isCreated, isCreated ? ['code', 'service_name'] : [])
+        const base = actionTitles[String(row.action)] ?? 'Indikator diubah'
+        return {
+          title: row.code ? `${base} · ${row.code}` : base,
+          changes: parts.join(' · ') || 'Tidak ada perubahan nilai tercatat',
+          person: personOf(row.actor_id),
+          date: timeFormatter.format(new Date(row.created_at)),
+          at: String(row.created_at),
+        }
+      })
+
+      return [...reportItems, ...indicatorItems]
+        .sort((left, right) => String(right.at ?? '').localeCompare(String(left.at ?? '')))
+        .slice(0, 100)
     }
     void loadAudit()
       .then((nextItems) => { if (active) setItems(nextItems) })
