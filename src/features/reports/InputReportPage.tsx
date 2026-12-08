@@ -93,7 +93,7 @@ function InputReportPage() {
     let active = true
     async function loadReport() {
       const [indicators, reportResult] = await Promise.all([
-        loadIndicators(supabase, unitId),
+        loadIndicators(supabase, unitId, periodStart),
         supabase.from('reports').select('id').eq('unit_id', unitId).eq('period_start', periodStart).maybeSingle(),
       ])
       if (reportResult.error) throw reportResult.error

@@ -78,12 +78,11 @@ function CrossUnitPage() {
   useEffect(() => {
     if (!client || auth.isPreview || !auth.userId) return
     let active = true
-    Promise.all([loadUnits(client), loadPeriods(client), loadIndicators(client)])
-      .then(([nextUnits, nextPeriods, nextIndicators]) => {
+    Promise.all([loadUnits(client), loadPeriods(client)])
+      .then(([nextUnits, nextPeriods]) => {
         if (!active) return
         setUnits(nextUnits)
         setPeriods(nextPeriods)
-        setIndicators(nextIndicators)
         const now = new Date()
         const running = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
         setPeriodStart((current) => current || nextPeriods.find((period) => period.period_start === running)?.period_start || nextPeriods[0]?.period_start || '')
@@ -98,16 +97,19 @@ function CrossUnitPage() {
     const supabase = client
     let active = true
     async function loadReportData() {
-      const { data: reportData, error: reportError } = await supabase.from('reports').select('id, unit_id').eq('period_start', periodStart)
-      if (reportError) throw reportError
-      const nextReports = reportData ?? []
+      const [nextIndicators, reportResult] = await Promise.all([
+        loadIndicators(supabase, undefined, periodStart),
+        supabase.from('reports').select('id, unit_id').eq('period_start', periodStart),
+      ])
+      if (reportResult.error) throw reportResult.error
+      const nextReports = reportResult.data ?? []
       let nextEntries: RawEntry[] = []
       if (nextReports.length) {
         const { data, error: entryError } = await supabase.from('report_entries').select('report_id, indicator_id, numerator, denominator, result_text, analysis').in('report_id', nextReports.map((report) => report.id))
         if (entryError) throw entryError
         nextEntries = data ?? []
       }
-      if (active) { setError(''); setReports(nextReports); setEntries(nextEntries) }
+      if (active) { setError(''); setIndicators(nextIndicators); setReports(nextReports); setEntries(nextEntries) }
     }
     void loadReportData().catch((loadError: unknown) => { if (active) setError(loadError instanceof Error ? loadError.message : 'Data capaian gagal dimuat.') })
     return () => { active = false }

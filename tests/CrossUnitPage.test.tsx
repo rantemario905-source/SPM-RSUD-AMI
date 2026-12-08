@@ -122,6 +122,7 @@ describe('CrossUnitPage', () => {
   it('menyaring baris dengan pencarian nama indikator atau unit', async () => {
     render(<CrossUnitPage />)
     await screen.findByText('Indikator per unit')
+    await screen.findByText('Waktu tunggu operasi elektif')
     fireEvent.change(screen.getByPlaceholderText('Cari indikator atau unit'), { target: { value: 'bedah' } })
 
     expect(screen.getByText('Waktu tunggu operasi elektif')).toBeTruthy()

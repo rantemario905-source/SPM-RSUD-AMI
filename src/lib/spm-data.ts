@@ -121,7 +121,14 @@ export function dictionaryFileName(path?: string | null) {
   return extension ? `Uraian SPM.${extension === 'jpeg' ? 'jpg' : extension}` : ''
 }
 
-export async function loadIndicators(client: SupabaseClient, unitId?: string | string[]) {
+export function todayDate(now = new Date()) {
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+export async function loadIndicators(client: SupabaseClient, unitId?: string | string[], asOf: string | null = todayDate()) {
   let request = client
     .from('indicators')
     .select(indicatorColumns)
@@ -134,7 +141,9 @@ export async function loadIndicators(client: SupabaseClient, unitId?: string | s
   }
   const { data, error } = await request
   if (error) throw error
-  return (data ?? []) as SpmIndicator[]
+  const rows = (data ?? []) as SpmIndicator[]
+  if (!asOf) return rows
+  return rows.filter((row) => row.effective_from <= asOf && (!row.effective_until || row.effective_until >= asOf))
 }
 
 export function currentMonthStart(now = new Date()) {

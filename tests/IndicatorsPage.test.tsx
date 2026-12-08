@@ -75,6 +75,8 @@ beforeEach(() => {
   database.profiles = [{ ...admin }]
   database.indicators = []
   database.indicator_helper_records = []
+  database.reports = []
+  database.report_entries = []
   storageOps.current.splice(0, storageOps.current.length)
   storageOps.state.uploadError = null
 })
@@ -122,6 +124,68 @@ describe('IndicatorsPage', () => {
     expect((await within(dialog).findByRole('alert')).textContent).toContain('Data indikator tidak dikenali')
     expect(screen.getByRole('dialog')).toBeTruthy()
     expect(database.indicators).toHaveLength(1)
+  })
+
+  it('menyimpan edit indikator yang sudah dipakai sebagai versi baru tanpa mengubah baris lama', async () => {
+    const versionYear = Math.max(2027, new Date().getFullYear())
+    database.indicators = [indicatorRow()]
+    database.reports = [{ id: 'r1', unit_id: 'u2', period_start: '2026-10-01' }]
+    database.report_entries = [{ report_id: 'r1', indicator_id: 'ind-1', numerator: 6, denominator: 10 }]
+
+    render(<IndicatorsPage />)
+    await screen.findByText('Penegakan diagnosis TB')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit RJ-06' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/sudah dipakai di laporan/)).toBeTruthy()
+    expect((within(dialog).getByLabelText('Tahun mulai berlaku') as HTMLInputElement).value).toBe(String(versionYear))
+
+    fillForm(dialog, { name: 'Penegakan diagnosis TB (versi baru)' })
+    submitModal(dialog)
+
+    expect(await screen.findByText(`RJ-06 diperbarui mulai tahun ${versionYear}. Versi sebelumnya tetap tersimpan.`)).toBeTruthy()
+    expect(database.indicators).toHaveLength(2)
+    const oldRow = database.indicators.find((row) => row.id === 'ind-1') as Row
+    const newRow = database.indicators.find((row) => row.id !== 'ind-1') as Row
+    expect(oldRow).toMatchObject({ name: 'Penegakan diagnosis TB', effective_from: '2026-01-01', effective_until: `${versionYear - 1}-12-31` })
+    expect(newRow).toMatchObject({ name: 'Penegakan diagnosis TB (versi baru)', code: 'RJ-06', effective_from: `${versionYear}-01-01`, effective_until: null })
+
+    const historyRow = screen.getByText('Penegakan diagnosis TB').closest('tr') as HTMLElement
+    expect(within(historyRow).queryByRole('button', { name: 'Edit RJ-06' })).toBeNull()
+  })
+
+  it('menutup indikator yang sudah dipakai tanpa menghapus baris dan datanya', async () => {
+    const closeYear = Math.max(2026, new Date().getFullYear())
+    database.indicators = [indicatorRow()]
+    database.reports = [{ id: 'r1', unit_id: 'u2', period_start: '2026-10-01' }]
+    database.report_entries = [{ report_id: 'r1', indicator_id: 'ind-1', numerator: 6, denominator: 10 }]
+
+    render(<IndicatorsPage />)
+    await screen.findByText('Penegakan diagnosis TB')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hapus RJ-06' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Tutup indikator')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tutup' }))
+
+    expect(await screen.findByText(`Indikator RJ-06 ditutup mulai ${closeYear + 1}. Data periode sebelumnya tetap tersimpan.`)).toBeTruthy()
+    expect(database.indicators).toHaveLength(1)
+    expect(database.indicators[0].effective_until).toBe(`${closeYear}-12-31`)
+  })
+
+  it('mengizinkan kode yang sama pada tahun mulai berbeda', async () => {
+    database.indicators = [indicatorRow()]
+    render(<IndicatorsPage />)
+    await screen.findByText('Penegakan diagnosis TB')
+
+    fireEvent.click(screen.getByRole('button', { name: /Tambah indikator/ }))
+    const dialog = await screen.findByRole('dialog')
+    fillForm(dialog)
+    fireEvent.change(within(dialog).getByLabelText('Tahun mulai berlaku'), { target: { value: '2027' } })
+    submitModal(dialog)
+
+    expect(await screen.findByText('RJ-06 ditambahkan di database.')).toBeTruthy()
+    expect(database.indicators).toHaveLength(2)
   })
 
   it('menampilkan pilihan rumus yang mudah dipahami dan menyimpan rumus pilihan', async () => {
@@ -235,7 +299,7 @@ describe('IndicatorsPage', () => {
     expect(database.indicators[0].helper_kind).toBeNull()
   })
 
-  it('menampilkan galat dari database saat kode sudah dipakai indikator lain', async () => {
+  it('menolak kode yang sudah dipakai indikator lain pada tahun yang sama', async () => {
     database.indicators = [indicatorRow(), indicatorRow({ id: 'ind-2', code: 'RJ-99', name: 'Pencatatan dan pelaporan TB' })]
     render(<IndicatorsPage />)
     await screen.findByText('Penegakan diagnosis TB')
@@ -245,7 +309,7 @@ describe('IndicatorsPage', () => {
     fillForm(dialog, { code: 'RJ-99', name: 'Indikator baru' })
     submitModal(dialog)
 
-    expect((await within(dialog).findByRole('alert')).textContent).toContain('sudah digunakan')
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('sudah dipakai')
     expect(database.indicators).toHaveLength(2)
   })
 

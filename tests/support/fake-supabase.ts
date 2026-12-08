@@ -49,8 +49,27 @@ export function createFakeClient(database: FakeDatabase) {
 
   function uniqueViolation(table: keyof FakeDatabase, payload: Row, excluded: Row[]): FakeError | null {
     if (payload.code === undefined) return null
+    if (table === 'indicators') {
+      if (payload.effective_from === undefined) return null
+      const clash = database.indicators.find((row) => row.code === payload.code && row.effective_from === payload.effective_from && !excluded.includes(row))
+      return clash ? { code: '23505', message: 'duplicate key value violates unique constraint "indicators_code_effective_key"' } : null
+    }
     const clash = database[table].find((row) => row.code === payload.code && !excluded.includes(row))
     return clash ? { code: '23505', message: `duplicate key value violates unique constraint "${String(table)}_code_key"` } : null
+  }
+
+  function usageRows() {
+    const periodByReport = new Map(database.reports.map((report) => [report.id, report.period_start] as const))
+    const usage = new Map<string, { entryCount: number; lastYear: number | null }>()
+    for (const entry of database.report_entries) {
+      const periodStart = periodByReport.get(entry.report_id)
+      if (typeof periodStart !== 'string') continue
+      const id = String(entry.indicator_id)
+      const current = usage.get(id) ?? { entryCount: 0, lastYear: null }
+      const year = Number(periodStart.slice(0, 4))
+      usage.set(id, { entryCount: current.entryCount + 1, lastYear: current.lastYear === null ? year : Math.max(current.lastYear, year) })
+    }
+    return [...usage].map(([indicator_id, value]) => ({ indicator_id, entry_count: value.entryCount, last_year: value.lastYear }))
   }
 
   function from(table: keyof FakeDatabase) {
@@ -193,5 +212,8 @@ export function createFakeClient(database: FakeDatabase) {
     return builder
   }
 
-  return { from, storage, storageOperations, storageState }
+  return { from, storage, storageOperations, storageState, rpc: (name: string) => {
+    if (name === 'spm_indicator_usage') return Promise.resolve({ data: usageRows(), error: null })
+    return Promise.resolve({ data: null, error: { code: 'PGRST202', message: `Could not find the function public.${name}` } })
+  } }
 }

@@ -85,7 +85,7 @@ function DashboardPage({ onNavigate }: DashboardPageProps) {
     let active = true
     async function loadDashboardData() {
       const [indicators, reportResult] = await Promise.all([
-        loadIndicators(supabase),
+        loadIndicators(supabase, undefined, periodStart),
         supabase.from('reports').select('id, unit_id, updated_at').eq('period_start', periodStart).in('unit_id', units.map((unit) => unit.id)),
       ])
       if (reportResult.error) throw reportResult.error

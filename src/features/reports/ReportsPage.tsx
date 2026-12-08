@@ -170,7 +170,7 @@ function ReportsPage() {
       const yearStart = `${year}-01-01`
       const yearEnd = `${year}-12-31`
       const [nextIndicators, reportResult] = await Promise.all([
-        loadIndicators(supabase, unitId),
+        loadIndicators(supabase, unitId, yearEnd),
         supabase.from('reports').select('id, period_start').eq('unit_id', unitId).gte('period_start', yearStart).lte('period_start', yearEnd),
       ])
       if (reportResult.error) throw reportResult.error
@@ -316,7 +316,7 @@ function ReportsPage() {
     const yearStart = `${year}-01-01`
     const yearEnd = `${year}-12-31`
     const [nextIndicators, reportResult] = await Promise.all([
-      loadIndicators(client),
+      loadIndicators(client, undefined, yearEnd),
       client.from('reports').select('id, unit_id, period_start').gte('period_start', yearStart).lte('period_start', yearEnd),
     ])
     if (reportResult.error) throw reportResult.error

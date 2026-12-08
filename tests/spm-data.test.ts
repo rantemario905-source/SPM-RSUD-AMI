@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { getMonthRange, periodLabel, profileUnitIds, profileUnitNames, scopedUnitIds } from '../src/lib/spm-data'
+import { getMonthRange, loadIndicators, periodLabel, profileUnitIds, profileUnitNames, scopedUnitIds } from '../src/lib/spm-data'
+import { createFakeClient } from './support/fake-supabase'
 
 const units = [
   { id: 'u1', code: 'FARM', name: 'Farmasi' },
@@ -75,5 +76,30 @@ describe('getMonthRange', () => {
 
   it('mengenali Februari tahun kabisat', () => {
     expect(getMonthRange('2028-02-01').period_end).toBe('2028-02-29')
+  })
+})
+
+describe('loadIndicators', () => {
+  it('hanya memuat versi indikator yang berlaku pada tanggal tertentu', async () => {
+    const client = createFakeClient({
+      units: [],
+      profiles: [],
+      indicators: [
+        { id: 'v2026', code: 'SPM-01', effective_from: '2026-01-01', effective_until: '2026-12-31' },
+        { id: 'v2027', code: 'SPM-01', effective_from: '2027-01-01', effective_until: null },
+      ],
+      report_periods: [],
+      reports: [],
+      report_entries: [],
+      indicator_helper_records: [],
+    })
+
+    const asOf2026 = await loadIndicators(client as never, undefined, '2026-06-01')
+    const asOf2027 = await loadIndicators(client as never, undefined, '2027-06-01')
+    const all = await loadIndicators(client as never, undefined, null)
+
+    expect(asOf2026.map((row) => row.id)).toEqual(['v2026'])
+    expect(asOf2027.map((row) => row.id)).toEqual(['v2027'])
+    expect(all.map((row) => row.id)).toEqual(['v2026', 'v2027'])
   })
 })
