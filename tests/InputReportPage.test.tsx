@@ -289,4 +289,27 @@ describe('InputReportPage', () => {
     expect(within(dialog).getByText('Proper lingkungan')).toBeTruthy()
     expect(dialog.querySelector('iframe')?.getAttribute('src')).toContain('storage/v1/object/public/spm-dictionaries/ind-1/uraian.pdf')
   })
+
+  it('menampilkan berkas gambar uraian SPM ukuran asli dengan tombol zoom', async () => {
+    database.indicators = [indicatorRow({ dictionary_path: 'ind-1/uraian.jpg', dictionary_updated_at: '2026-12-01T00:00:00.000Z' })]
+    render(<InputReportPage />)
+    fireEvent.click(await screen.findByRole('button', { name: /Uraian SPM/ }))
+
+    const dialog = await screen.findByRole('dialog')
+    const image = dialog.querySelector('img') as HTMLImageElement
+    expect(image.getAttribute('src')).toContain('ind-1/uraian.jpg')
+    expect(within(dialog).getByText('100%')).toBeTruthy()
+
+    Object.defineProperty(image, 'naturalWidth', { value: 1200, configurable: true })
+    fireEvent.load(image)
+    expect(image.style.width).toBe('1200px')
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Perbesar' }))
+    expect(within(dialog).getByText('125%')).toBeTruthy()
+    expect(image.style.width).toBe('1500px')
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Ukuran asli' }))
+    expect(within(dialog).getByText('100%')).toBeTruthy()
+    expect(image.style.width).toBe('1200px')
+  })
 })
